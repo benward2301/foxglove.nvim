@@ -30,14 +30,13 @@ local function shift(hex, sign)
   return sign > 0 and LIGHTEN * (100 - L) or DARKEN * L
 end
 
-local function emphasis(hex, sign, span)
-  local scale = math.min(1, span / 60)
+local function emphasis(hex, sign, scale)
   return toward(hex, cl.lightness(hex) + sign * shift(hex, sign) * scale, chroma_floor(hex))
 end
 
-local function dim(hex, sign, limit)
+local function dim(hex, sign, limit, scale)
   local L0 = cl.lightness(hex)
-  local step = shift(hex, -sign)
+  local step = shift(hex, -sign) * scale
   local bound = sign > 0 and math.min(limit, L0) or math.max(limit, L0)
   local target = sign > 0 and math.max(L0 - step, bound) or math.min(L0 + step, bound)
   return toward(hex, target, chroma_floor(hex))
@@ -51,9 +50,9 @@ end
 return function(raw, axis, name, base_lightness)
   local hex = raw[name]
   return {
-    [0] = emphasis(hex, axis.sign, axis.span),
+    [0] = emphasis(hex, axis.sign, axis.scale),
     [1] = hex,
-    [2] = dim(hex, axis.sign, base_lightness[4]),
+    [2] = dim(hex, axis.sign, base_lightness[4], axis.scale),
     [3] = tint(hex, raw.base, 0.30, (base_lightness[3] + base_lightness[4]) / 2),
     [4] = tint(hex, raw.base, 0.12, base_lightness[2]),
   }

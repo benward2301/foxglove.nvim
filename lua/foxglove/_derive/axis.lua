@@ -10,6 +10,7 @@ return function(raw)
     dark = dark,
     sign = sign,
     span = span,
+    scale = math.min(1, span / 60),
     reach = math.min(math.max(0.30 * span, 10), span),
   }
 end

@@ -11,9 +11,9 @@ local function subtext_ramp(hex, sign, step, lo, hi)
   }
 end
 
-local function text2_lightness(text_l, subtext1_l, sign)
+local function text2_lightness(text_l, subtext1_l, sign, scale)
   local midpoint_gap = math.abs(subtext1_l - text_l) / 2
-  return text_l - math.min(8, midpoint_gap) * sign
+  return text_l - math.min(8 * scale, midpoint_gap) * sign
 end
 
 return function(raw, axis)
@@ -26,7 +26,7 @@ return function(raw, axis)
     [0] = cl.with_lightness(raw.text, text_l + step * axis.sign),
     [1] = raw.text,
     [2] = cl.with_lightness(raw.text,
-      text2_lightness(text_l, cl.lightness(subtext[1]), axis.sign)),
+      text2_lightness(text_l, cl.lightness(subtext[1]), axis.sign, axis.scale)),
   }
 
   return {
