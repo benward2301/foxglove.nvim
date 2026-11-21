@@ -1,4 +1,4 @@
-return function(palette, spec)
+return function(palette)
   return {
     FzfLuaFzfMatch = { link = 'PmenuMatch' },
     FzfLuaBorder = { bg = palette.base1, fg = palette.base1 },
