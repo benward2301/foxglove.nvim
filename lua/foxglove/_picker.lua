@@ -3,11 +3,8 @@ local M = {}
 
 local foxglove = require('foxglove')
 local cl = require('foxglove.colorlab')
-local palettes = require('foxglove._palettes')
-local specs = require('foxglove._specs')
+local palette_registry = require('foxglove._palette')
 local theme = require('foxglove._theme')
-local build = require('foxglove._highlights')
-local groups_lib = require('foxglove._groups')
 
 local ns = vim.api.nvim_create_namespace('foxglove-pick')
 local ns_sel = vim.api.nvim_create_namespace('foxglove-pick-sel')
@@ -25,25 +22,9 @@ local MARK_BOTH = vim.fn.nr2char(0x25c9) -- ◉
 
 local SLOTS = { 'base', 'subtext', 'text', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'orange' }
 
-local CODE = {
-  { 'let', '@keyword' },
-  { ' v: ' },
-  { 'T', '@type' },
-  { ' ' },
-  { '=', '@operator' },
-  { ' ' },
-  { 'f', '@function' },
-  { '(' },
-  { '"a"', '@string' },
-  { ', ' },
-  { '1', '@number' },
-  { ')' },
-}
-
 local DEFAULT_MAPS = {
   move_down = { '<C-n>', '<C-j>', '<Down>' },
   move_up = { '<C-p>', '<C-k>', '<Up>' },
-  next_tab = { '<Tab>' },
   scroll_down = { '<PageDown>', '<C-M-d>' },
   scroll_up = { '<PageUp>', '<C-M-u>' },
   top = { '<M-a>' },
@@ -77,43 +58,14 @@ local function lead_with(names, current)
   return names
 end
 
-local function build_axes()
-  local current = theme.current or {}
-  return {
-    { name = 'palettes', label = 'Palettes', key = 'palette',
-      items = lead_with(palettes.list(), current.palette), original = current.palette,
-      sep = ' ',
-      cells = function(name)
-        local ok, raw = pcall(palettes.resolve, name)
-        local out = {}
-        for i, slot in ipairs(SLOTS) do
-          local hex = ok and cl.hex(raw[slot]) or nil
-          out[i] = { attrs = hex and { fg = hex } or nil }
-        end
-        return out
-      end },
-    { name = 'specs', label = 'Specs', key = 'spec',
-      items = lead_with(specs.list(), current.spec), original = current.spec,
-      sep = '',
-      cells = function(name)
-        local ok, groups = pcall(function()
-          return build(theme.palette, specs.instantiate(name, theme.palette))
-        end)
-        local out = {}
-        for i, tok in ipairs(CODE) do
-          local hl = ok and tok[2] and groups_lib.resolve(groups, tok[2]) or nil
-          out[i] = { text = tok[1], attrs = hl and {
-            fg = hl.fg and cl.hex(hl.fg) or nil,
-            bg = hl.bg and cl.hex(hl.bg) or nil,
-            sp = hl.sp and cl.hex(hl.sp) or nil,
-            bold = hl.bold, italic = hl.italic,
-            underline = hl.underline, undercurl = hl.undercurl,
-            strikethrough = hl.strikethrough,
-          } or nil }
-        end
-        return out
-      end },
-  }
+local function palette_cells(name)
+  local ok, raw = pcall(palette_registry.resolve, name)
+  local out = {}
+  for i, slot in ipairs(SLOTS) do
+    local hex = ok and cl.hex(raw[slot]) or nil
+    out[i] = { attrs = hex and { fg = hex } or nil }
+  end
+  return out
 end
 
 local cell_groups = {}
@@ -154,59 +106,37 @@ local function filter(items, query)
 end
 
 function M.open()
-  local axes = build_axes()
-  local by_name = {}
-  for _, axis in ipairs(axes) do
-    by_name[axis.name] = axis
-  end
-  local active_axis = axes[1].name
+  local current = theme.current or {}
+  local items = lead_with(palette_registry.list(), current.palette)
+  local original = current.palette
+  local selected = original
   local maps = vim.tbl_extend('force', DEFAULT_MAPS, foxglove.config.maps or {})
   cell_groups, cell_seq = {}, 0
 
   local restore = restorer()
-  local draft = { palette = by_name.palettes.original, spec = by_name.specs.original, preview = true }
+  local draft = { palette = original, preview = true }
 
-  local strips, shown, selected, original = {}, {}, {}, {}
-
-  local function rebuild_strip(name)
-    local axis = by_name[name]
-    strips[name] = {}
-    for _, item in ipairs(axis.items) do
-      strips[name][item] = axis.cells(item)
-    end
+  local strips = {}
+  for _, item in ipairs(items) do
+    strips[item] = palette_cells(item)
   end
-
-  for _, axis in ipairs(axes) do
-    rebuild_strip(axis.name)
-    shown[axis.name] = filter(axis.items, '')
-    selected[axis.name] = axis.original
-    original[axis.name] = axis.original
-  end
+  local shown = filter(items, '')
 
   local index = 1
 
   local swatch = vim.g.have_nerd_font and vim.fn.nr2char(0xf14fb) or '■'
   local swatch_width = vim.fn.strdisplaywidth(swatch)
-  local code_width = 0
-  for _, tok in ipairs(CODE) do
-    code_width = code_width + vim.fn.strdisplaywidth(tok[1])
-  end
-  by_name.palettes.strip_width = #SLOTS * swatch_width + (#SLOTS - 1)
-  by_name.specs.strip_width = code_width
-  local strip_width = math.max(by_name.palettes.strip_width, by_name.specs.strip_width)
+  local strip_width = #SLOTS * swatch_width + (#SLOTS - 1)
   local gutter = vim.fn.strdisplaywidth(PROMPT) + 1
 
   local name_width = 0
-  for _, axis in ipairs(axes) do
-    for _, name in ipairs(axis.items) do
-      name_width = math.max(name_width, vim.fn.strdisplaywidth(name))
-    end
+  for _, name in ipairs(items) do
+    name_width = math.max(name_width, vim.fn.strdisplaywidth(name))
   end
   local width = gutter + name_width + 2 + strip_width + 1
 
   local list = vim.api.nvim_create_buf(false, true)
   local prompt = vim.api.nvim_create_buf(false, true)
-  local tabs = vim.api.nvim_create_buf(false, true)
   vim.bo[prompt].buftype = 'prompt'
   vim.fn.prompt_setprompt(prompt, PROMPT .. ' ')
 
@@ -215,12 +145,9 @@ function M.open()
   local prompt_win = vim.api.nvim_open_win(prompt, true,
     { relative = 'editor', row = 0, col = col,
       width = width, height = 1, style = 'minimal', border = 'rounded' })
-  local tabs_win = vim.api.nvim_open_win(tabs, false,
-    { relative = 'editor', row = 3, col = col,
-      width = width + 2, height = 1, style = 'minimal' })
   local list_win = vim.api.nvim_open_win(list, false,
-    { relative = 'editor', row = 4, col = col,
-      width = width, height = math.max(1, usable - 6), style = 'minimal', border = 'rounded' })
+    { relative = 'editor', row = 3, col = col,
+      width = width, height = math.max(1, usable - 5), style = 'minimal', border = 'rounded' })
   vim.wo[prompt_win].winhighlight =
     'NormalFloat:FoxglovePickerPrompt,FloatBorder:FoxglovePickerPromptBorder'
   vim.wo[list_win].wrap = false
@@ -235,10 +162,8 @@ function M.open()
     end
     closed = true
     pcall(vim.api.nvim_win_close, prompt_win, true)
-    pcall(vim.api.nvim_win_close, tabs_win, true)
     pcall(vim.api.nvim_win_close, list_win, true)
     pcall(vim.api.nvim_buf_delete, prompt, { force = true })
-    pcall(vim.api.nvim_buf_delete, tabs, { force = true })
     pcall(vim.api.nvim_buf_delete, list, { force = true })
     vim.cmd.stopinsert()
     return true
@@ -248,11 +173,7 @@ function M.open()
     if not teardown() then
       return
     end
-    local final = {}
-    for _, axis in ipairs(axes) do
-      final[axis.key] = selected[axis.name]
-    end
-    theme.switch(final)
+    theme.switch({ palette = selected })
   end
 
   local function abort()
@@ -274,10 +195,8 @@ function M.open()
     vim.api.nvim_set_hl(0, 'FoxglovePickerName', { fg = palette.text2 })
     vim.api.nvim_set_hl(0, 'FoxglovePickerSel', { fg = fg_high, bold = true })
     vim.api.nvim_set_hl(0, 'FoxglovePickerOriginal', { fg = palette.text2 })
-    vim.api.nvim_set_hl(0, 'FoxglovePickerTabActive', { fg = palette.base0, bg = palette.text1, bold = true })
-    vim.api.nvim_set_hl(0, 'FoxglovePickerTabInactive', { fg = palette.subtext0, bg = palette.base2 })
 
-    local item = shown[active_axis][index]
+    local item = shown[index]
     if not item then
       return
     end
@@ -296,8 +215,8 @@ function M.open()
   local function render_marker()
     vim.api.nvim_buf_clear_namespace(list, ns_mark, 0, -1)
     local original_row
-    for i, item in ipairs(shown[active_axis]) do
-      if item.name == original[active_axis] then
+    for i, item in ipairs(shown) do
+      if item.name == original then
         original_row = i
         break
       end
@@ -312,7 +231,7 @@ function M.open()
     if original_row and original_row == index then
       mark(index, MARK_BOTH, 'FoxglovePickerSel')
     else
-      if shown[active_axis][index] then
+      if shown[index] then
         mark(index, MARK_SEL, 'FoxglovePickerSel')
       end
       if original_row then
@@ -321,58 +240,27 @@ function M.open()
     end
   end
 
-  local function render_tabs()
-    local span = vim.api.nvim_win_get_width(tabs_win)
-    local left_span = math.floor(span / 2)
-    local spans = { left_span, span - left_span }
-    local marks = {}
-    local text = ''
-    for i, axis in ipairs(axes) do
-      local w = spans[i]
-      local lw = vim.fn.strdisplaywidth(axis.label)
-      local before = math.floor(math.max(0, w - lw) / 2)
-      local after = math.max(0, w - lw - before)
-      local from = #text
-      text = text .. (' '):rep(before) .. axis.label .. (' '):rep(after)
-      marks[#marks + 1] = { col = from, end_col = #text,
-        hl_group = axis.name == active_axis and 'FoxglovePickerTabActive' or 'FoxglovePickerTabInactive' }
-    end
-
-    vim.bo[tabs].modifiable = true
-    vim.api.nvim_buf_set_lines(tabs, 0, -1, false, { text })
-    vim.bo[tabs].modifiable = false
-
-    vim.api.nvim_buf_clear_namespace(tabs, ns, 0, -1)
-    for _, mark in ipairs(marks) do
-      pcall(vim.api.nvim_buf_set_extmark, tabs, ns, 0, mark.col,
-        { end_col = mark.end_col, hl_group = mark.hl_group })
-    end
-  end
-
   local function render_list()
     local lines, marks = {}, {}
     local span = vim.api.nvim_win_get_width(list_win)
     local rule = RULE:rep(span)
 
-    local axis = by_name[active_axis]
-    local sep = axis.sep
-    local lead = (' '):rep(math.max(0, strip_width - axis.strip_width))
-    local list_shown, list_cells = shown[active_axis], strips[active_axis]
+    local list_shown, list_cells = shown, strips
     for i, item in ipairs(list_shown) do
       local pad = (' '):rep(name_width - vim.fn.strdisplaywidth(item.name) + 2)
-      local prefix = (' '):rep(gutter) .. item.name .. pad .. lead
+      local prefix = (' '):rep(gutter) .. item.name .. pad
 
       local strip, cells = {}, list_cells[item.name] or {}
       for _, cell in ipairs(cells) do
         local text = cell.text or (cell.attrs and swatch or (' '):rep(swatch_width))
         strip[#strip + 1] = text
         if cell.attrs then
-          local at = #prefix + #table.concat(strip, sep) - #text
+          local at = #prefix + #table.concat(strip, ' ') - #text
           marks[#marks + 1] = { row = mid_row(i) - 1, col = at,
             end_col = at + #text, hl_group = cell_group(cell.attrs) }
         end
       end
-      local line = prefix .. table.concat(strip, sep)
+      local line = prefix .. table.concat(strip, ' ')
       lines[mid_row(i)] = line .. (' '):rep(math.max(0, span - vim.fn.strdisplaywidth(line)))
       marks[#marks + 1] = { row = mid_row(i) - 1, col = gutter,
         end_col = gutter + #item.name, hl_group = 'FoxglovePickerName', priority = PRIORITY_ROW }
@@ -404,16 +292,13 @@ function M.open()
   end
 
   local function preview_selection()
-    local item = shown[active_axis][index]
+    local item = shown[index]
     if not item then
       return
     end
-    selected[active_axis] = item.name
-    draft[by_name[active_axis].key] = item.name
+    selected = item.name
+    draft.palette = item.name
     pcall(theme.render, draft)
-    if active_axis == 'palettes' then
-      rebuild_strip('specs')
-    end
   end
 
   local function select_at(i)
@@ -424,27 +309,27 @@ function M.open()
   end
 
   local function move_wrapping(delta)
-    if #shown[active_axis] == 0 then
+    if #shown == 0 then
       return
     end
-    select_at((index - 1 + delta) % #shown[active_axis] + 1)
+    select_at((index - 1 + delta) % #shown + 1)
   end
 
   local function move_clamped(delta)
-    if #shown[active_axis] == 0 then
+    if #shown == 0 then
       return
     end
-    select_at(math.max(1, math.min(#shown[active_axis], index + delta)))
+    select_at(math.max(1, math.min(#shown, index + delta)))
   end
 
   local function refresh_shown()
     local line = vim.api.nvim_buf_get_lines(prompt, 0, 1, false)[1] or ''
     local query = line:sub(#PROMPT + 2)
-    shown[active_axis] = filter(by_name[active_axis].items, query)
+    shown = filter(items, query)
     index = 1
     if query == '' then
-      for i, item in ipairs(shown[active_axis]) do
-        if item.name == selected[active_axis] then
+      for i, item in ipairs(shown) do
+        if item.name == selected then
           index = i
           break
         end
@@ -465,31 +350,10 @@ function M.open()
     render_marker()
   end
 
-  local function switch_axis(next_axis)
-    if next_axis == active_axis or not by_name[next_axis] then
-      return
-    end
-    active_axis = next_axis
+  local function revert()
+    selected = original
     clear_prompt()
     redraw()
-    render_tabs()
-  end
-
-  local function revert_axis()
-    selected[active_axis] = original[active_axis]
-    clear_prompt()
-    redraw()
-  end
-
-  local function cycle(delta)
-    local at = 1
-    for i, axis in ipairs(axes) do
-      if axis.name == active_axis then
-        at = i
-        break
-      end
-    end
-    switch_axis(axes[(at - 1 + delta) % #axes + 1].name)
   end
 
   vim.api.nvim_create_autocmd({ 'TextChangedI', 'TextChanged' }, {
@@ -517,7 +381,6 @@ function M.open()
 
   bind('move_down', function() move_wrapping(1) end)
   bind('move_up', function() move_wrapping(-1) end)
-  bind('next_tab', function() cycle(1) end)
 
   local function page(delta)
     return function()
@@ -529,17 +392,17 @@ function M.open()
   bind('scroll_up', page(-1))
 
   bind('top', function()
-    if #shown[active_axis] > 0 then select_at(1) end
+    if #shown > 0 then select_at(1) end
   end)
   bind('bottom', function()
-    if #shown[active_axis] > 0 then select_at(#shown[active_axis]) end
+    if #shown > 0 then select_at(#shown) end
   end)
 
   bind('clear_input', clear_and_redraw)
 
   local function cancel()
-    if selected[active_axis] ~= original[active_axis] then
-      revert_axis()
+    if selected ~= original then
+      revert()
     else
       abort()
     end
@@ -556,7 +419,6 @@ function M.open()
   })
 
   redraw()
-  render_tabs()
   vim.cmd.startinsert()
 end
 

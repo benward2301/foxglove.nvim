@@ -1,6 +1,6 @@
 
-local palettes = require('foxglove._palettes')
-local specs = require('foxglove._specs')
+local palette_registry = require('foxglove._palette')
+local syntax_style_registry = require('foxglove._syntax_style')
 local state = require('foxglove._state')
 local derive = require('foxglove._derive').derive
 local build = require('foxglove._highlights')
@@ -15,13 +15,13 @@ M.current = nil
 
 M.palette = nil
 
-M.spec = nil
+M.syntax_style = nil
 
 M.groups = nil
 
 M.resolved = nil
 
-local DEFAULT = { palette = palettes.default, spec = specs.default }
+local DEFAULT = { palette = palette_registry.default, syntax_style = syntax_style_registry.default }
 
 local overrides = {}
 
@@ -40,10 +40,10 @@ function M.resolve(want)
   want = want or {}
   local out = {
     palette = pick(want.palette, from.palette, DEFAULT.palette),
-    spec = pick(want.spec, from.spec, DEFAULT.spec),
+    syntax_style = pick(want.syntax_style, from.syntax_style, DEFAULT.syntax_style),
   }
-  palettes.resolve(out.palette)
-  specs.resolve(out.spec)
+  palette_registry.resolve(out.palette)
+  syntax_style_registry.resolve(out.syntax_style)
   return out
 end
 
@@ -88,7 +88,7 @@ end
 function M.highlight(group, fn)
   overrides[group] = fn
   if fn and M.palette then
-    local hl = override_highlight(group, fn, M.palette, M.spec)
+    local hl = override_highlight(group, fn, M.palette, M.syntax_style)
     if hl then
       editor.define_group(group, hl)
     end
@@ -96,7 +96,7 @@ function M.highlight(group, fn)
 end
 
 function M.label(theme)
-  return theme.palette .. '/' .. theme.spec
+  return theme.palette .. '/' .. theme.syntax_style
 end
 
 local function foxglove()
@@ -106,7 +106,7 @@ end
 function carried_over()
   local left = state.remembered() or {}
   local out = {}
-  for half, registry in pairs { palette = palettes, spec = specs } do
+  for half, registry in pairs { palette = palette_registry, syntax_style = syntax_style_registry } do
     local name = left[half]
     if name and pcall(registry.resolve, name) then
       out[half] = name
@@ -139,14 +139,14 @@ function as_foxglove_error(err)
   return (line:gsub('^.-foxglove: ', 'foxglove: '))
 end
 
-function override_highlight(group, fn, palette, spec)
-  return hook(("highlight '%s'"):format(group), fn, nil, palette, spec)
+function override_highlight(group, fn, palette, syntax_style)
+  return hook(("highlight '%s'"):format(group), fn, nil, palette, syntax_style)
 end
 
-function overridden_highlights(palette, spec)
+function overridden_highlights(palette, syntax_style)
   local out = {}
   for group, fn in pairs(overrides) do
-    out[group] = override_highlight(group, fn, palette, spec)
+    out[group] = override_highlight(group, fn, palette, syntax_style)
   end
   return out
 end
@@ -154,18 +154,18 @@ end
 function compose(target)
   local config = foxglove().config
 
-  local raw = palettes.resolve(target.palette)
+  local raw = palette_registry.resolve(target.palette)
   raw = hook('pre_palette', config.pre_palette, raw, raw)
 
   local palette = derive(raw)
   palette = hook('post_palette', config.post_palette, palette, palette)
 
-  local spec = specs.instantiate(target.spec, palette)
+  local syntax_style = syntax_style_registry.instantiate(target.syntax_style, palette)
 
-  return { palette = palette, spec = spec, groups = build(palette, spec) }
+  return { palette = palette, syntax_style = syntax_style, groups = build(palette, syntax_style) }
 end
 
-function pre_render(palette, spec)
+function pre_render(palette, syntax_style)
   local fn = foxglove().config.pre_render
   if fn == nil then
     return
@@ -174,17 +174,17 @@ function pre_render(palette, spec)
     vim.notify('foxglove: pre_render must be a function, got ' .. type(fn), vim.log.levels.WARN)
     return
   end
-  local ok, err = pcall(fn, vim.deepcopy(palette), vim.deepcopy(spec))
+  local ok, err = pcall(fn, vim.deepcopy(palette), vim.deepcopy(syntax_style))
   if not ok then
     vim.notify('foxglove: pre_render failed: ' .. tostring(err), vim.log.levels.WARN)
   end
 end
 
 function render_composed(composed, preview)
-  M.palette, M.spec, M.groups = composed.palette, composed.spec, composed.groups
-  pre_render(composed.palette, composed.spec)
-  editor.render(composed.palette, composed.spec, composed.groups, preview)
-  local overridden = overridden_highlights(composed.palette, composed.spec)
+  M.palette, M.syntax_style, M.groups = composed.palette, composed.syntax_style, composed.groups
+  pre_render(composed.palette, composed.syntax_style)
+  editor.render(composed.palette, composed.groups, preview)
+  local overridden = overridden_highlights(composed.palette, composed.syntax_style)
   for group, hl in pairs(overridden) do
     editor.define_group(group, hl)
   end
@@ -202,10 +202,10 @@ function settle(target)
     vim.notify('foxglove: could not write ' .. script .. ': ' .. tostring(shell_err), vim.log.levels.WARN)
   end
 
-  local record = { palette = target.palette, spec = target.spec }
+  local record = { palette = target.palette, syntax_style = target.syntax_style }
 
   local left = state.remembered()
-  if not left or left.palette ~= record.palette or left.spec ~= record.spec then
+  if not left or left.palette ~= record.palette or left.syntax_style ~= record.syntax_style then
     local state_ok, state_err = pcall(state.remember, record)
     if not state_ok then
       vim.notify('foxglove: could not write ' .. state.dir .. ': ' .. tostring(state_err),
@@ -213,7 +213,7 @@ function settle(target)
     end
   end
 
-  if not previous or previous.palette ~= target.palette or previous.spec ~= target.spec then
+  if not previous or previous.palette ~= target.palette or previous.syntax_style ~= target.syntax_style then
     announce_theme_change(target, previous)
   end
 end

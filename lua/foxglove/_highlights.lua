@@ -1,7 +1,7 @@
 local base
 
-local function build(palette, spec)
-  return vim.tbl_extend('force', base(palette), spec.groups)
+local function build(palette, syntax_style)
+  return vim.tbl_extend('force', base(palette), syntax_style.groups)
 end
 
 function base(palette)

@@ -11,12 +11,12 @@ local generation = 0
 
 local define_groups, run_integrations, reassert, set_terminal_colors
 
-function M.render(palette, spec, groups, preview)
+function M.render(palette, groups, preview)
   local now = {}
   define_groups(groups, now)
   set_terminal_colors(palette)
 
-  run_integrations(palette, spec, now)
+  run_integrations(palette, now)
 
   local stale = {}
   for group in pairs(rendered) do
@@ -35,7 +35,7 @@ function M.render(palette, spec, groups, preview)
   local mine = generation
   vim.schedule(function()
     if mine == generation then
-      run_integrations(palette, spec, rendered)
+      run_integrations(palette, rendered)
       reassert(standing.touched, standing.groups, rendered)
     end
   end)
@@ -86,14 +86,14 @@ function set_terminal_colors(palette)
   end
 end
 
-function run_integrations(palette, spec, sink)
+function run_integrations(palette, sink)
   local names = {}
   for name in pairs(integrations) do
     names[#names + 1] = name
   end
   table.sort(names)
   for _, name in ipairs(names) do
-    local ok, groups = pcall(integrations[name], palette, spec)
+    local ok, groups = pcall(integrations[name], palette)
     if not ok then
       vim.notify('foxglove: integration ' .. name .. ' failed: ' .. tostring(groups), vim.log.levels.WARN)
     elseif type(groups) == 'table' then

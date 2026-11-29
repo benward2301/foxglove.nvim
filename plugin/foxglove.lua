@@ -1,6 +1,6 @@
 require('foxglove')
 
-local HALVES = { palette = true, spec = true }
+local HALVES = { palette = true, syntax_style = true }
 
 local function parse(fargs)
   if #fargs == 0 then
@@ -10,7 +10,7 @@ local function parse(fargs)
   for _, arg in ipairs(fargs) do
     local half, value = arg:match('^([%w_]+)=(.+)$')
     if not half or not HALVES[half] then
-      return nil, ("foxglove: don't know '%s'; wanted palette=… or spec=…"):format(arg)
+      return nil, ("foxglove: don't know '%s'; wanted palette=… or syntax_style=…"):format(arg)
     end
     theme[half] = value
   end
@@ -20,7 +20,7 @@ end
 local function complete(lead, line)
   local half, partial = lead:match('^([%w_]+)=(.*)$')
   if half and HALVES[half] then
-    local registry = half == 'palette' and require('foxglove._palettes') or require('foxglove._specs')
+    local registry = half == 'palette' and require('foxglove._palette') or require('foxglove._syntax_style')
     local names = registry.list()
     return vim.tbl_map(function(name)
       return half .. '=' .. name
@@ -62,6 +62,6 @@ vim.api.nvim_create_user_command('Foxglove', function(opts)
   end
 end, {
   nargs = '*',
-  desc = 'Browse foxglove palettes and specs in one picker, or set either by name',
+  desc = 'Browse foxglove palettes in a picker, or set a palette or syntax style by name',
   complete = complete,
 })

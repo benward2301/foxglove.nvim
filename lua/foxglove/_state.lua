@@ -10,7 +10,7 @@ local FILE = '/theme'
 function M.remember(theme)
   vim.fn.mkdir(M.dir, 'p')
   local f = assert(io.open(M.dir .. FILE, 'w'))
-  for _, key in ipairs({ 'palette', 'spec' }) do
+  for _, key in ipairs({ 'palette', 'syntax_style' }) do
     if theme[key] then
       f:write(key, '=', theme[key], '\n')
     end
@@ -25,7 +25,7 @@ function M.remembered()
   end
   local out = {}
   for line in f:lines() do
-    local key, value = line:match('^(%w+)=(.+)$')
+    local key, value = line:match('^([%w_]+)=(.+)$')
     if key then
       out[key] = value
     end
