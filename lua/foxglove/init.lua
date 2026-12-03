@@ -3,22 +3,18 @@ local M = {}
 local palette_registry = require('foxglove._palette')
 local syntax_style_registry = require('foxglove._syntax_style')
 local theme = require('foxglove._theme')
-local state = require('foxglove._state')
 local editor = require('foxglove._editor')
 
 M.config = {}
 
 M.shell_script = vim.fn.stdpath('data') .. '/foxglove.sh'
 
-local half_name
-
 function M.setup(opts)
   M.config = opts or {}
-  local want = { palette = half_name('palette'), syntax_style = half_name('syntax_style') }
-  if not (want.palette or want.syntax_style or theme.current or state.remembered()) then
+  if vim.g.colors_name ~= theme.SCHEME then
     return
   end
-  local ok, err = pcall(theme.switch, want)
+  local ok, err = pcall(theme.rerender)
   if not ok then
     vim.notify(tostring(err), vim.log.levels.ERROR)
   end
@@ -38,16 +34,6 @@ end
 
 function M.register_palette(palette)
   palette_registry.register(palette)
-end
-
-function half_name(key)
-  local value = M.config[key]
-  if value == nil or type(value) == 'string' then
-    return value
-  end
-  vim.notify(('foxglove: %s wants the name of a %s, got a %s'):format(key, key, type(value)),
-    vim.log.levels.WARN)
-  return nil
 end
 
 local source = debug.getinfo(1, 'S').source:sub(2)
