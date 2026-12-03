@@ -38,10 +38,13 @@ local PROMPT = '>'
 local function restorer()
   local original = theme.current
   local other = vim.g.colors_name
+  local background = vim.o.background
   return function()
     if original then
       theme.switch(original)
     else
+      vim.g.colors_name = nil
+      vim.o.background = background
       pcall(vim.cmd.colorscheme, other or 'default')
     end
   end
@@ -245,14 +248,13 @@ function M.open()
     local span = vim.api.nvim_win_get_width(list_win)
     local rule = RULE:rep(span)
 
-    local list_shown, list_cells = shown, strips
-    for i, item in ipairs(list_shown) do
+    for i, item in ipairs(shown) do
       local pad = (' '):rep(name_width - vim.fn.strdisplaywidth(item.name) + 2)
       local prefix = (' '):rep(gutter) .. item.name .. pad
 
-      local strip, cells = {}, list_cells[item.name] or {}
+      local strip, cells = {}, strips[item.name] or {}
       for _, cell in ipairs(cells) do
-        local text = cell.text or (cell.attrs and swatch or (' '):rep(swatch_width))
+        local text = cell.attrs and swatch or (' '):rep(swatch_width)
         strip[#strip + 1] = text
         if cell.attrs then
           local at = #prefix + #table.concat(strip, ' ') - #text
@@ -264,7 +266,7 @@ function M.open()
       lines[mid_row(i)] = line .. (' '):rep(math.max(0, span - vim.fn.strdisplaywidth(line)))
       marks[#marks + 1] = { row = mid_row(i) - 1, col = gutter,
         end_col = gutter + #item.name, hl_group = 'FoxglovePickerName', priority = PRIORITY_ROW }
-      if i < #list_shown then
+      if i < #shown then
         lines[rule_below(i)] = rule
         marks[#marks + 1] = { row = rule_below(i) - 1, col = 0, end_col = #rule,
           hl_group = 'FoxglovePickerRule', priority = PRIORITY_ROW }
@@ -283,7 +285,7 @@ function M.open()
         priority = mark.priority,
       })
     end
-    for i, item in ipairs(list_shown) do
+    for i, item in ipairs(shown) do
       for _, pos in ipairs(item.positions or {}) do
         pcall(vim.api.nvim_buf_set_extmark, list, ns, mid_row(i) - 1, gutter + pos,
           { end_col = gutter + pos + 1, hl_group = 'PmenuMatch' })
@@ -401,7 +403,7 @@ function M.open()
   bind('clear_input', clear_and_redraw)
 
   local function cancel()
-    if selected ~= original then
+    if original and selected ~= original then
       revert()
     else
       abort()

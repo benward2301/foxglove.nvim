@@ -5,11 +5,11 @@ local integrations = {}
 
 local rendered = {}
 
-local standing = { groups = {}, touched = {} }
+local overrides = {}
 
 local generation = 0
 
-local define_groups, run_integrations, reassert, set_terminal_colors
+local define_groups, run_integrations, set_terminal_colors
 
 function M.render(palette, groups, preview)
   local now = {}
@@ -26,7 +26,7 @@ function M.render(palette, groups, preview)
   end
   define_groups(stale)
   rendered = now
-  standing = { groups = vim.tbl_extend('force', {}, groups), touched = {} }
+  overrides = {}
 
   generation = generation + 1
   if preview then
@@ -36,15 +36,14 @@ function M.render(palette, groups, preview)
   vim.schedule(function()
     if mine == generation then
       run_integrations(palette, rendered)
-      reassert(standing.touched, standing.groups, rendered)
+      define_groups(overrides, rendered)
     end
   end)
 end
 
 function M.define_group(name, attrs)
   define_groups({ [name] = attrs }, rendered)
-  standing.groups[name] = attrs
-  standing.touched[name] = true
+  overrides[name] = attrs
 end
 
 function M.load_integrations(dir)
@@ -100,14 +99,6 @@ function run_integrations(palette, sink)
       define_groups(groups, sink)
     end
   end
-end
-
-function reassert(touched, groups, sink)
-  local out = {}
-  for group in pairs(touched) do
-    out[group] = groups[group] or {}
-  end
-  define_groups(out, sink)
 end
 
 return M

@@ -19,6 +19,8 @@ M.palette = nil
 
 M.syntax_style = nil
 
+M.shown = nil
+
 M.groups = nil
 
 M.resolved = nil
@@ -29,8 +31,11 @@ local overrides = {}
 
 local pending
 
-local carried_over, switch_through_colorscheme, as_foxglove_error, compose
-local render_composed, settle, carry_extras, announce_render, announce_theme_change
+local shell_pending = false
+
+local carried_over, switch_through_colorscheme, as_foxglove_error, compose, show
+local render_composed, take_over, settle, write_shell, carry_extras, announce_render
+local announce_theme_change
 local override_highlight, overridden_highlights, pre_render
 
 local function pick(want_half, from_half, default)
@@ -50,15 +55,13 @@ function M.resolve(want)
 end
 
 function M.render(want)
-  local target = M.resolve(want)
-  local preview = want and want.preview or false
-  local composed = compose(target)
-  local palette = render_composed(composed, preview)
-  if not preview then
-    settle(target)
+  return show(M.resolve(want), want and want.preview or false, false)
+end
+
+function M.rerender()
+  if M.shown then
+    return M.render(M.shown)
   end
-  announce_render(target)
-  return palette
 end
 
 function M.switch(want)
@@ -72,33 +75,22 @@ end
 function M.enter_colorscheme(want)
   local stashed = pending
   pending = nil
-  local target = M.resolve(want or stashed)
-  local composed = compose(target)
-
-  vim.cmd('highlight clear')
-  if vim.fn.exists('syntax_on') == 1 then
-    vim.cmd('syntax reset')
-  end
-  vim.g.colors_name = M.SCHEME
-
-  local palette = render_composed(composed)
-  settle(target)
-  announce_render(target)
-  return palette
+  return show(M.resolve(want or stashed), false, true)
 end
 
 function M.highlight(group, fn)
   overrides[group] = fn
-  if fn and M.palette then
-    local hl = override_highlight(group, fn, M.palette, M.syntax_style)
-    if hl then
-      editor.define_group(group, hl)
-    end
+  if not M.palette then
+    return
   end
-end
-
-function M.label(theme)
-  return theme.palette .. '/' .. theme.syntax_style
+  local hl = fn and override_highlight(group, fn, M.palette, M.syntax_style)
+  if hl then
+    editor.define_group(group, hl)
+  end
+  M.resolved[group] = hl or M.groups[group]
+  if M.current and not M.shown.preview then
+    write_shell()
+  end
 end
 
 local function foxglove()
@@ -118,13 +110,7 @@ function carried_over()
 end
 
 function switch_through_colorscheme(want)
-  local target = M.resolve(want)
-  if #vim.api.nvim_get_runtime_file('colors/' .. M.SCHEME .. '.lua', false) == 0 then
-    vim.notify(('foxglove: no %s colourscheme on the runtimepath; rendering directly')
-      :format(M.SCHEME), vim.log.levels.WARN)
-    return M.enter_colorscheme(target)
-  end
-  pending = target
+  pending = M.resolve(want)
   local ok, err = pcall(vim.cmd.colorscheme, M.SCHEME)
   pending = nil
   if not ok then
@@ -189,23 +175,38 @@ function carry_extras(raw, palette)
   return palette
 end
 
-function pre_render(palette, syntax_style)
-  local fn = foxglove().config.pre_render
-  if fn == nil then
-    return
+function show(target, preview, clear)
+  local palette = render_composed(compose(target), preview, clear)
+  M.shown = { palette = target.palette, syntax_style = target.syntax_style, preview = preview }
+  if not preview then
+    settle(target)
   end
-  if type(fn) ~= 'function' then
-    vim.notify('foxglove: pre_render must be a function, got ' .. type(fn), vim.log.levels.WARN)
-    return
-  end
-  local ok, err = pcall(fn, vim.deepcopy(palette), vim.deepcopy(syntax_style))
-  if not ok then
-    vim.notify('foxglove: pre_render failed: ' .. tostring(err), vim.log.levels.WARN)
-  end
+  announce_render(target)
+  return palette
 end
 
-function render_composed(composed, preview)
+function take_over(palette, clear)
+  if clear or vim.g.colors_name ~= M.SCHEME then
+    vim.cmd('highlight clear')
+    if vim.fn.exists('syntax_on') == 1 then
+      vim.cmd('syntax reset')
+    end
+  end
+  local background = palette.dark and 'dark' or 'light'
+  if vim.o.background ~= background then
+    vim.g.colors_name = nil
+    vim.o.background = background
+  end
+  vim.g.colors_name = M.SCHEME
+end
+
+function pre_render(palette, syntax_style)
+  hook('pre_render', foxglove().config.pre_render, nil, palette, syntax_style)
+end
+
+function render_composed(composed, preview, clear)
   M.palette, M.syntax_style, M.groups = composed.palette, composed.syntax_style, composed.groups
+  take_over(composed.palette, clear)
   pre_render(composed.palette, composed.syntax_style)
   editor.render(composed.palette, composed.groups, preview)
   local overridden = overridden_highlights(composed.palette, composed.syntax_style)
@@ -220,11 +221,7 @@ function settle(target)
   local previous = M.current
   M.current = target
 
-  local script = foxglove().shell_script
-  local shell_ok, shell_err = pcall(require('foxglove._shell').write, script)
-  if not shell_ok then
-    vim.notify('foxglove: could not write ' .. script .. ': ' .. tostring(shell_err), vim.log.levels.WARN)
-  end
+  write_shell(true)
 
   local record = { palette = target.palette, syntax_style = target.syntax_style }
 
@@ -240,6 +237,35 @@ function settle(target)
   if not previous or previous.palette ~= target.palette or previous.syntax_style ~= target.syntax_style then
     announce_theme_change(target, previous)
   end
+end
+
+local function flush_shell()
+  if not shell_pending then
+    return
+  end
+  shell_pending = false
+  if M.shown and M.shown.preview then
+    return
+  end
+  local script = foxglove().shell_script
+  local ok, err = pcall(require('foxglove._shell').write, script)
+  if not ok then
+    vim.notify('foxglove: could not write ' .. script .. ': ' .. tostring(err), vim.log.levels.WARN)
+  end
+end
+
+vim.api.nvim_create_autocmd('VimLeavePre', { callback = flush_shell })
+
+function write_shell(now)
+  if now then
+    shell_pending = true
+    return flush_shell()
+  end
+  if shell_pending then
+    return
+  end
+  shell_pending = true
+  vim.schedule(flush_shell)
 end
 
 function announce_render(target)

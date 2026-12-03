@@ -6,13 +6,13 @@ local accent_ramp = require('foxglove._derive.accent')
 
 local ACCENTS = { 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'orange' }
 
-local validate_declared, declared
+local validate_declared, declared, clamp_subtext
 
 local function derive(raw)
   validate_declared(raw)
   raw = declared(raw)
-
   local axis = ramp_axis(raw)
+  raw.subtext = clamp_subtext(raw, axis)
   local palette = { name = raw.name, dark = axis.dark }
 
   local base = base_ramp(raw, axis)
@@ -73,16 +73,14 @@ function validate_declared(raw)
   end
 end
 
-local function clamp_subtext(raw)
-  local base_l, text_l = cl.lightness(raw.base), cl.lightness(raw.text)
-  local sign = base_l < text_l and 1 or -1
-  local span = (text_l - base_l) * sign
-  local gap = (cl.lightness(raw.subtext) - base_l) * sign
-  local clamped = math.min(math.max(gap, MIN_BASE_SEPARATION), span - MIN_TEXT_SEPARATION)
+function clamp_subtext(raw, axis)
+  local base_l = cl.lightness(raw.base)
+  local gap = (cl.lightness(raw.subtext) - base_l) * axis.sign
+  local clamped = math.min(math.max(gap, MIN_BASE_SEPARATION), axis.span - MIN_TEXT_SEPARATION)
   if clamped == gap then
     return raw.subtext
   end
-  return cl.with_lightness(raw.subtext, base_l + clamped * sign)
+  return cl.with_lightness(raw.subtext, base_l + clamped * axis.sign)
 end
 
 function declared(raw)
@@ -90,7 +88,6 @@ function declared(raw)
   for _, slot in ipairs(DECLARED) do
     out[slot] = cl.hex(raw[slot])
   end
-  out.subtext = clamp_subtext(out)
   return out
 end
 

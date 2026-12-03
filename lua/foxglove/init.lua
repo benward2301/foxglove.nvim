@@ -56,26 +56,19 @@ if not HERE then
   error('foxglove: cannot resolve plugin root from ' .. source)
 end
 
-local function load_bundled(dir, registry)
+local function source_bundled(dir, registry)
   local at = HERE .. '/' .. dir
   local ok, entries = pcall(vim.fn.readdir, at)
-  local bundled = {}
   for _, entry in ipairs(ok and entries or {}) do
-    if entry:match('%.lua$') then
-      local loaded, one = pcall(dofile, at .. '/' .. entry)
-      if loaded and type(one) == 'table' then
-        bundled[#bundled + 1] = one
-      else
-        vim.notify(('foxglove: %s/%s did not load: %s'):format(dir, entry, tostring(one)),
-          vim.log.levels.WARN)
-      end
+    local name = entry:match('^(.+)%.lua$')
+    if name then
+      registry.source(name, at .. '/' .. entry)
     end
   end
-  registry.register(bundled)
 end
 
-load_bundled('palette', palette_registry)
-load_bundled('syntax_style', syntax_style_registry)
+source_bundled('palette', palette_registry)
+source_bundled('syntax_style', syntax_style_registry)
 editor.load_integrations(HERE .. '/integrations')
 
 return M

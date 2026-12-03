@@ -80,7 +80,7 @@ function generate()
   local theme = require('foxglove._theme')
   local tmtheme = require('foxglove._tmtheme')
   local palette = theme.palette or {}
-  local xml = tmtheme.build(palette, theme.groups or {})
+  local xml = tmtheme.build(palette, theme.resolved or {})
 
   return (DISPATCH
     :gsub('@PALETTE@', function()

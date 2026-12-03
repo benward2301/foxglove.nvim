@@ -9,7 +9,7 @@ end
 local function rerender()
   vim.schedule(function()
     if foxglove_active() then
-      require('foxglove._theme').render()
+      require('foxglove._theme').rerender()
     end
   end)
 end
