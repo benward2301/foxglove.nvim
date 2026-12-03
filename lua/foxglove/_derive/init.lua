@@ -94,4 +94,4 @@ function declared(raw)
   return out
 end
 
-return { derive = derive, validate = validate_declared }
+return { derive = derive, validate = validate_declared, slots = DECLARED }

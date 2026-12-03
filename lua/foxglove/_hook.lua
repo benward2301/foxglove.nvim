@@ -15,8 +15,11 @@ return function(name, fn, fallback, ...)
   if not ok then
     return refuse('failed: ' .. tostring(result))
   end
-  if result == nil and fallback == nil then
-    return nil
+  if result == nil then
+    if fallback == nil then
+      return nil
+    end
+    return args[1]
   end
   if type(result) ~= 'table' then
     return refuse('must return a table, got ' .. type(result))

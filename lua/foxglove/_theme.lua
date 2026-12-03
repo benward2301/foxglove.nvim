@@ -2,7 +2,9 @@
 local palette_registry = require('foxglove._palette')
 local syntax_style_registry = require('foxglove._syntax_style')
 local state = require('foxglove._state')
-local derive = require('foxglove._derive').derive
+local derive_lib = require('foxglove._derive')
+local derive = derive_lib.derive
+local cl = require('foxglove.colorlab')
 local build = require('foxglove._highlights')
 local hook = require('foxglove._hook')
 local editor = require('foxglove._editor')
@@ -28,7 +30,7 @@ local overrides = {}
 local pending
 
 local carried_over, switch_through_colorscheme, as_foxglove_error, compose
-local render_composed, settle, announce_render, announce_theme_change
+local render_composed, settle, carry_extras, announce_render, announce_theme_change
 local override_highlight, overridden_highlights, pre_render
 
 local function pick(want_half, from_half, default)
@@ -157,12 +159,34 @@ function compose(target)
   local raw = palette_registry.resolve(target.palette)
   raw = hook('pre_palette', config.pre_palette, raw, raw)
 
-  local palette = derive(raw)
+  local palette = carry_extras(raw, derive(raw))
   palette = hook('post_palette', config.post_palette, palette, palette)
 
   local syntax_style = syntax_style_registry.instantiate(target.syntax_style, palette)
 
   return { palette = palette, syntax_style = syntax_style, groups = build(palette, syntax_style) }
+end
+
+local SLOTS = { name = true }
+for _, slot in ipairs(derive_lib.slots) do SLOTS[slot] = true end
+
+function carry_extras(raw, palette)
+  local keys = {}
+  for key in pairs(raw) do
+    if not SLOTS[key] then
+      keys[#keys + 1] = key
+    end
+  end
+  table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+  for _, key in ipairs(keys) do
+    if palette[key] ~= nil then
+      vim.notify(("foxglove: palette '%s' key '%s' clashes with a derived colour")
+        :format(tostring(raw.name), tostring(key)), vim.log.levels.WARN)
+    else
+      palette[key] = cl.hex(raw[key]) or raw[key]
+    end
+  end
+  return palette
 end
 
 function pre_render(palette, syntax_style)
