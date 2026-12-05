@@ -20,8 +20,8 @@ function M.setup(opts)
   end
 end
 
-function M.highlight(group, fn)
-  theme.highlight(group, fn)
+function M.highlight(fn)
+  theme.highlight(fn)
 end
 
 function M.palette()

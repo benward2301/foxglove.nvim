@@ -3,6 +3,7 @@ local palette_registry = require('foxglove._palette')
 local syntax_style_registry = require('foxglove._syntax_style')
 local state = require('foxglove._state')
 local derive_lib = require('foxglove._derive')
+local groups_lib = require('foxglove._groups')
 local derive = derive_lib.derive
 local cl = require('foxglove.colorlab')
 local build = require('foxglove._highlights')
@@ -21,13 +22,11 @@ M.syntax_style = nil
 
 M.shown = nil
 
-M.groups = nil
-
 M.resolved = nil
 
 local DEFAULT = { palette = palette_registry.default, syntax_style = syntax_style_registry.default }
 
-local overrides = {}
+local setters = {}
 
 local pending
 
@@ -36,7 +35,7 @@ local shell_pending = false
 local carried_over, switch_through_colorscheme, as_foxglove_error, compose, show
 local render_composed, take_over, settle, write_shell, carry_extras, announce_render
 local announce_theme_change
-local override_highlight, overridden_highlights, pre_render
+local setter_groups, collect_setters, apply_set, pre_render
 
 local function pick(want_half, from_half, default)
   return want_half or from_half or default
@@ -78,17 +77,20 @@ function M.enter_colorscheme(want)
   return show(M.resolve(want or stashed), false, true)
 end
 
-function M.highlight(group, fn)
-  overrides[group] = fn
-  if not M.palette then
+function M.highlight(fn)
+  if type(fn) ~= 'function' then
+    error(('foxglove: highlight wants a function, got a %s'):format(type(fn)), 3)
+  end
+  setters[#setters + 1] = fn
+  if not M.palette or vim.g.colors_name ~= M.SCHEME then
     return
   end
-  local hl = fn and override_highlight(group, fn, M.palette, M.syntax_style)
-  if hl then
-    editor.define_group(group, hl)
+  local set = setter_groups(fn, M.palette)
+  apply_set(set)
+  if M.resolved then
+    M.resolved = vim.tbl_extend('force', M.resolved, set)
   end
-  M.resolved[group] = hl or M.groups[group]
-  if M.current and not M.shown.preview then
+  if M.current and M.shown and not M.shown.preview then
     write_shell()
   end
 end
@@ -127,16 +129,27 @@ function as_foxglove_error(err)
   return (line:gsub('^.-foxglove: ', 'foxglove: '))
 end
 
-function override_highlight(group, fn, palette, syntax_style)
-  return hook(("highlight '%s'"):format(group), fn, nil, palette, syntax_style)
+function setter_groups(fn, palette)
+  return groups_lib.normalize(hook('highlight', fn, nil, palette) or {}, function(group, got)
+    vim.notify(("foxglove: highlight gave group '%s' a %s, wanted a highlight")
+      :format(tostring(group), got), vim.log.levels.WARN)
+  end)
 end
 
-function overridden_highlights(palette, syntax_style)
+function collect_setters(palette)
   local out = {}
-  for group, fn in pairs(overrides) do
-    out[group] = override_highlight(group, fn, palette, syntax_style)
+  for i = 1, #setters do
+    for group, attrs in pairs(setter_groups(setters[i], palette)) do
+      out[group] = attrs
+    end
   end
   return out
+end
+
+function apply_set(set)
+  for group, attrs in pairs(set) do
+    editor.define_group(group, attrs)
+  end
 end
 
 function compose(target)
@@ -205,15 +218,13 @@ function pre_render(palette, syntax_style)
 end
 
 function render_composed(composed, preview, clear)
-  M.palette, M.syntax_style, M.groups = composed.palette, composed.syntax_style, composed.groups
+  M.palette, M.syntax_style = composed.palette, composed.syntax_style
   take_over(composed.palette, clear)
   pre_render(composed.palette, composed.syntax_style)
   editor.render(composed.palette, composed.groups, preview)
-  local overridden = overridden_highlights(composed.palette, composed.syntax_style)
-  for group, hl in pairs(overridden) do
-    editor.define_group(group, hl)
-  end
-  M.resolved = vim.tbl_extend('force', {}, composed.groups, overridden)
+  local set = collect_setters(composed.palette)
+  apply_set(set)
+  M.resolved = vim.tbl_extend('force', {}, composed.groups, set)
   return composed.palette
 end
 
